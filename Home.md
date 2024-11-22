@@ -7,14 +7,14 @@
 ## Docs
 - [cppnet 在线文档地址](https://chenxuan520.github.io/cppnet/)
 ## 优势
-1. 使用简单,入侵性小, 不要求强行安装到系统的include目录中, 推荐直接作为一个submodule 引用或者直接使用静态库
+1. 使用简单,入侵性小,**全平台支持**, 不要求强行安装到系统的include目录中, 推荐直接作为一个submodule 引用或者直接使用静态库
 2. 使用现代的C++构建, 使用方式和函数和 Go 的 gin 框架类似 , 学习和入门成本小, 可适合作为初学者进行源码学习
 3. 轻量化框架, 非常小, 源码不到5000行, 避免了大型网络框架的臃肿
 ## Quick Start
+- 需要编译器支持 C++17
 ### 使用 Release 包
 1. 下载 release 库([Releases · chenxuan520/cppnet](https://github.com/chenxuan520/cppnet/releases)) , 并且解压(地点可以随意, 可以放到系统的 include 也可以不放 下文假设是解压到当前目录), 需要编译器支持C++17
-	- 这里如果是需要ssl (需要安装 openssl ),就下载 ssl 的版本, 都这下载默认即可
-	- **目前只支持 linux和mac(因为作者只有这两种系统的电脑), 后续会添加对windows 的支持**
+	- 这里如果是需要ssl (需要安装 openssl ),就下载 ssl 的版本, 否则下载默认即可
 2. 编写代码, 这一步可以根据需要编写代码, 下面是两个简单的demo , 分别是 没有ssl 和有ssl的两个demo, 具体的函数介绍可以参考文档内容
 ```cpp
 #include "./cppnet/include/cppnet/http/server/http_server.hpp"
@@ -104,6 +104,168 @@ int main() {
 1. 使用 `git clone https://github.com/chenxuan520/cppnet --recurse-submodules` 拉取源代码
 	1. 默认是编译出 ssh版本的, 如果需要无ssl版本的需要手动修改cmake文件
 2. 运行 `cd src;./build.sh` 生成的静态库在lib中
+    - 需要 cmake
+    - 需要编译器支持 C++17
+## More Demo
+- 更多demo参考 demo 文件夹和 test 文件夹
+### 创建TcpServer
+```cpp
+  Address addr{"128.0.0.1", 8080};
+  TcpServer server{addr};
+
+  // init server
+  auto rc = server.Init();
+  if (rc != kSuccess) {
+    std::cout << "init server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+
+  // init event function
+  auto event_func = [&](TcpServer::Event event, TcpServer &server, Socket fd) {
+    if (event == TcpServer::kEventAccept) {
+      // accept
+      std::cout << "accept " << fd.fd() << std::endl;
+
+    } else if (event == TcpServer::kEventRead) {
+      // read
+      string buf;
+      auto ser_rc = fd.Read(buf, msg.size());
+      std::cout << "read " << buf << std::endl;
+
+    } else if (event == TcpServer::kEventLeave) {
+      // leave
+      std::cout << "leave " << fd.fd() << std::endl;
+    } else {
+      // error event
+      std::cout << "dismiss " << fd.fd() << std::endl;
+    }
+  };
+  // register event function
+  server.Register(event_func);
+```
+### socket连接服务器
+```cpp
+  Socket sock;
+  auto rc = sock.Init();
+  if (rc != kSuccess) {
+    std::cout << "init socket wrong " << sock.err_msg() << std::endl;
+    return rc;
+  }
+  rc = sock.Connect(addr);
+  if (rc != kSuccess) {
+    std::cout << "connect wrong " << sock.err_msg() << std::endl;
+    return rc;
+  }
+  // write
+  string msg = "hello world";
+  rc = sock.Write(msg);
+  if (rc != kSuccess) {
+    std::cout << "write wrong " << sock.err_msg() << std::endl;
+    return rc;
+  }
+  // read
+  string buf;
+  rc = sock.Read(buf, msg.size());
+  if (rc <= 0) {
+    std::cout << "read wrong " << sock.err_msg() << std::endl;
+    return rc;
+  }
+  std::cout << "read " << buf << std::endl;
+  // close
+  rc = sock.Close();
+  if (rc != kSuccess) {
+    std::cout << "close wrong " << sock.err_msg() << std::endl;
+    return rc;
+  }
+```
+### 创建httpserver
+```cpp
+  HttpServer server;
+  auto rc = server.Init({"127.0.0.1", 8080});
+  if (rc != kSuccess) {
+    std::cout << "init server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+  server.set_logger(std::make_shared<StdLogger>());
+  server.GET("/", [](HttpContext &ctx) {
+    ctx.resp().Success(HttpHeader::ContentType::kTextHtml,
+                       "<h1>Hello, World!</h1>");
+  });
+  rc = server.Run();
+  if (rc != kSuccess) {
+    std::cout << "run server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+```
+### 创建httpsserver ssl
+```cpp
+  HttpServer server;
+  std::shared_ptr<SSLContext> ssl_ctx = std::make_shared<SSLContext>();
+  auto rc = ssl_ctx->InitSvrFile("./ssl/cacert.pem", "./ssl/privkey.pem");
+  if (rc != kSuccess) {
+    std::cout << "init ssl context wrong " << ssl_ctx->err_msg() << std::endl;
+    return rc;
+  }
+  rc = server.InitSSL({"127.0.0.1", 8080}, ssl_ctx);
+  if (rc != kSuccess) {
+    std::cout << "init server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+  server.set_logger(std::make_shared<StdLogger>());
+  server.GET("/", [](HttpContext &ctx) {
+    ctx.resp().Success(HttpHeader::ContentType::kTextHtml,
+                       "<h1>Hello, World!</h1>");
+  });
+  rc = server.Run();
+  if (rc != kSuccess) {
+    std::cout << "run server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+```
+### 创建httpclient
+```cpp
+  HttpClient client;
+  Address addr;
+  addr.InitWithDomain("www.androidftp.top", 80);
+  auto rc = client.Init(addr);
+  // 如果是https 443 端口 ssl
+  // auto rc = client.InitSSL(addr);
+  if (rc != kSuccess) {
+    std::cout << "init client wrong " << client.err_msg() << std::endl;
+    return rc;
+  }
+  HttpReq req;
+  req.GET("/");
+  HttpResp resp;
+  rc = client.Send(req, resp);
+  if (rc != kSuccess) {
+    std::cout << "send request wrong " << client.err_msg() << std::endl;
+    return rc;
+  }
+  std::string resp_str;
+  rc = resp.Build(resp_str);
+  if (rc != kSuccess) {
+    std::cout << "build response wrong " << resp.err_msg() << std::endl;
+    return rc;
+  }
+```
+### 定时触发器server
+- 使用 AddSoc 监听timesocket, 等待触发即可
+```cpp
+  TcpServer server{addr};
+  auto rc = server.Init();
+  if (rc != kSuccess) {
+    std::cout << "init server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+
+  TimerSocket timerfd(0, 1e5);
+  if (rc != kSuccess) {
+    std::cout << "init timerfd wrong " << timerfd.err_msg() << std::endl;
+    return rc;
+  }
+  rc = server.AddSoc(timerfd);
+```
 ## 源码结构
 - 仓库结构如下
 	- cppnet 放置所以的源码以及编译文件
@@ -111,6 +273,8 @@ int main() {
 	- test 是测试用例
 	- third_party 是第三方仓库, 目前只依赖 cpptest 用于test 文件夹的单元测试
 	- build.sh 生成 lib 静态库以及 单元测试的二进制文件
+    - docs 是接口文档
+    - demo 是参考的事例
 ```tree
 .
 ├── LICENSE

@@ -6,14 +6,13 @@
 ## Docs
 - [cppnet online docs](https://chenxuan520.github.io/cppnet/)
 ## Advantages
-1. Simple to use, low intrusiveness, does not require forced installation in the system's include directory. It is recommended to引用directly as a submodule or use the static library directly.
-2. Built with modern C++, with a similar usage and function to Go's gin framework. It has a low learning and entry cost and can be suitable for beginners to learn the source code.
-3. Lightweight framework, very small, with less than 5,000 lines of source code, avoiding the bloat of large-scale network frameworks.
+1. Easy to use, low invasiveness, **full platform support**, does not require forcible installation into the system's include directory, recommended to be directly referenced as a submodule or used directly with static libraries
+2. Built with modern C++, similar in usage and functions to Go's gin framework, small learning and entry cost, suitable for beginners to learn source code
+3. Lightweight framework, very small, with less than 5000 lines of source code, avoiding the bloat of large network frameworks
 ## Quick Start
 ### Using the Release Package
 1. Download the release library ([Releases · chenxuan520/cppnet](https://github.com/chenxuan520/cppnet/releases)), and extract it (you can choose any location, you can put it in the system's include directory or not. In the following, it is assumed that the extraction is to the current directory). A C++17-compatible compiler is required.
     - If you need SSL (you need to install OpenSSL), download the SSL version. The default option is fine.
-    - **Currently, only Linux and Mac support ssl (because the author only has computers with these two operating systems) are supported. Support ssl for Windows will be added in the future.**
 2. Write code. You can write code according to your needs. The following are two simple demos, one without SSL and the other with SSL. For specific function descriptions, you can refer to the documentation.
 ```cpp
 #include "./cppnet/include/cppnet/http/server/http_server.hpp"
@@ -103,6 +102,168 @@ int main() {
 1. Use `git clone https://github.com/chenxuan520/cppnet --recurse-submodules` to pull the source code
     1. By default, the ssh version is compiled. If you need an ssl-free version, you need to modify the cmake file manually
 2. Run `cd src;./build.sh` to generate the static library in lib
+    - Requires cmake
+    - Requires a compiler that supports C++17
+## More Demo
+- More demo references can be found in the "demo" folder and the "test" folder.
+### Create a TcpServer
+```cpp
+  Address addr{"128.0.0.1", 8080};
+  TcpServer server{addr};
+
+  // init server
+  auto rc = server.Init();
+  if (rc != kSuccess) {
+    std::cout << "init server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+
+  // init event function
+  auto event_func = [&](TcpServer::Event event, TcpServer &server, Socket fd) {
+    if (event == TcpServer::kEventAccept) {
+      // accept
+      std::cout << "accept " << fd.fd() << std::endl;
+
+    } else if (event == TcpServer::kEventRead) {
+      // read
+      string buf;
+      auto ser_rc = fd.Read(buf, msg.size());
+      std::cout << "read " << buf << std::endl;
+
+    } else if (event == TcpServer::kEventLeave) {
+      // leave
+      std::cout << "leave " << fd.fd() << std::endl;
+    } else {
+      // error event
+      std::cout << "dismiss " << fd.fd() << std::endl;
+    }
+  };
+  // register event function
+  server.Register(event_func);
+```
+### Connect to the server using socket
+```cpp
+  Socket sock;
+  auto rc = sock.Init();
+  if (rc != kSuccess) {
+    std::cout << "init socket wrong " << sock.err_msg() << std::endl;
+    return rc;
+  }
+  rc = sock.Connect(addr);
+  if (rc != kSuccess) {
+    std::cout << "connect wrong " << sock.err_msg() << std::endl;
+    return rc;
+  }
+  // write
+  string msg = "hello world";
+  rc = sock.Write(msg);
+  if (rc != kSuccess) {
+    std::cout << "write wrong " << sock.err_msg() << std::endl;
+    return rc;
+  }
+  // read
+  string buf;
+  rc = sock.Read(buf, msg.size());
+  if (rc <= 0) {
+    std::cout << "read wrong " << sock.err_msg() << std::endl;
+    return rc;
+  }
+  std::cout << "read " << buf << std::endl;
+  // close
+  rc = sock.Close();
+  if (rc != kSuccess) {
+    std::cout << "close wrong " << sock.err_msg() << std::endl;
+    return rc;
+  }
+```
+### Create HttpServer
+```cpp
+  HttpServer server;
+  auto rc = server.Init({"127.0.0.1", 8080});
+  if (rc != kSuccess) {
+    std::cout << "init server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+  server.set_logger(std::make_shared<StdLogger>());
+  server.GET("/", [](HttpContext &ctx) {
+    ctx.resp().Success(HttpHeader::ContentType::kTextHtml,
+                       "<h1>Hello, World!</h1>");
+  });
+  rc = server.Run();
+  if (rc != kSuccess) {
+    std::cout << "run server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+```
+### Create HttpsServer ssl
+```cpp
+  HttpServer server;
+  std::shared_ptr<SSLContext> ssl_ctx = std::make_shared<SSLContext>();
+  auto rc = ssl_ctx->InitSvrFile("./ssl/cacert.pem", "./ssl/privkey.pem");
+  if (rc != kSuccess) {
+    std::cout << "init ssl context wrong " << ssl_ctx->err_msg() << std::endl;
+    return rc;
+  }
+  rc = server.InitSSL({"127.0.0.1", 8080}, ssl_ctx);
+  if (rc != kSuccess) {
+    std::cout << "init server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+  server.set_logger(std::make_shared<StdLogger>());
+  server.GET("/", [](HttpContext &ctx) {
+    ctx.resp().Success(HttpHeader::ContentType::kTextHtml,
+                       "<h1>Hello, World!</h1>");
+  });
+  rc = server.Run();
+  if (rc != kSuccess) {
+    std::cout << "run server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+```
+### Create HttpClient
+```cpp
+  HttpClient client;
+  Address addr;
+  addr.InitWithDomain("www.androidftp.top", 80);
+  auto rc = client.Init(addr);
+  // If it is the https 443 port ssl
+  // auto rc = client.InitSSL(addr);
+  if (rc != kSuccess) {
+    std::cout << "init client wrong " << client.err_msg() << std::endl;
+    return rc;
+  }
+  HttpReq req;
+  req.GET("/");
+  HttpResp resp;
+  rc = client.Send(req, resp);
+  if (rc != kSuccess) {
+    std::cout << "send request wrong " << client.err_msg() << std::endl;
+    return rc;
+  }
+  std::string resp_str;
+  rc = resp.Build(resp_str);
+  if (rc != kSuccess) {
+    std::cout << "build response wrong " << resp.err_msg() << std::endl;
+    return rc;
+  }
+```
+### Timer trigger server
+- To use AddSoc to listen for the timesocket and wait for a trigger.
+```cpp
+  TcpServer server{addr};
+  auto rc = server.Init();
+  if (rc != kSuccess) {
+    std::cout << "init server wrong " << server.err_msg() << std::endl;
+    return rc;
+  }
+
+  TimerSocket timerfd(0, 1e5);
+  if (rc != kSuccess) {
+    std::cout << "init timerfd wrong " << timerfd.err_msg() << std::endl;
+    return rc;
+  }
+  rc = server.AddSoc(timerfd);
+```
 ## Source code structure
 - The repository structure is as follows
     - cppnet stores all source code and build files
@@ -110,6 +271,8 @@ int main() {
     - test is the test case
     - third_party is a third-party repository, currently only depends on cpptest for unit testing in the test folder
     - build.sh generates the lib static library and the unit test binary file
+    - docs is the interface documentation
+    - demo is the reference example
 ```tree
 .
 ├── LICENSE
